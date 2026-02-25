@@ -1,0 +1,103 @@
+Concuerror 0.0.0+build.2411.ref56f9599 started at 24 Feb 2026 21:51:18
+ Options:
+  [{after_timeout,infinity},
+   {assertions_only,false},
+   {assume_racing,false},
+   {depth_bound,500},
+   {disable_sleep_sets,false},
+   {dpor,optimal},
+   {entry_point,{atomics_race,race_exchange,[]}},
+   {exclude_module,[]},
+   {files,["tests/suites/basic_tests/src/atomics_race.erl"]},
+   {first_process_errors_only,false},
+   {ignore_error,[]},
+   {instant_delivery,true},
+   {interleaving_bound,infinity},
+   {keep_going,true},
+   {log_all,false},
+   {non_racing_system,[]},
+   {print_depth,20},
+   {quiet,true},
+   {scheduling,round_robin},
+   {scheduling_bound_type,none},
+   {show_races,false},
+   {strict_scheduling,false},
+   {symbolic_names,true},
+   {timeout,5000},
+   {treat_as_normal,[]},
+   {use_receive_patterns,true}]
+################################################################################
+Interleaving #1
+--------------------------------------------------------------------------------
+Errors found:
+* Blocked at a 'receive' ("deadlocked"; other processes have exited):
+    <P> in atomics_race.erl line {24,5}
+     Mailbox contents: [{a,0},{b,1}]
+--------------------------------------------------------------------------------
+Event trace:
+   1: <P>: #Ref<0.3011738003.248512513.256383> = atomics:new(1, [{signed,true}])
+    in atomics_race.erl line {14,11}
+   2: <P>: <P.1> = erlang:spawn(erlang, apply, [#Fun<atomics_race.'-race_exchange/0-fun-0-'.0>,[]])
+    in erlang.erl line {10428,5}
+   3: <P>: <P.2> = erlang:spawn(erlang, apply, [#Fun<atomics_race.'-race_exchange/0-fun-1-'.0>,[]])
+    in erlang.erl line {10428,5}
+   4: <P.1>: 0 = atomics:exchange(#Ref<0.3011738003.248512513.256383>, 1, 1)
+    in atomics_race.erl line {17,25}
+   5: <P.1>: {a,0} = <P> ! {a,0}
+    in atomics_race.erl line {18,26}
+   6: <P.1>: exits normally
+   7: <P.2>: 1 = atomics:exchange(#Ref<0.3011738003.248512513.256383>, 1, 2)
+    in atomics_race.erl line {21,25}
+   8: <P.2>: {b,1} = <P> ! {b,1}
+    in atomics_race.erl line {22,26}
+   9: <P.2>: exits normally
+################################################################################
+Interleaving #2
+--------------------------------------------------------------------------------
+Errors found:
+* Blocked at a 'receive' ("deadlocked"; other processes have exited):
+    <P> in atomics_race.erl line {24,5}
+     Mailbox contents: [{b,0},{a,2}]
+--------------------------------------------------------------------------------
+Event trace:
+   1: <P>: #Ref<0.3011738003.248512513.256383> = atomics:new(1, [{signed,true}])
+    in atomics_race.erl line {14,11}
+   2: <P>: <P.1> = erlang:spawn(erlang, apply, [#Fun<atomics_race.'-race_exchange/0-fun-0-'.0>,[]])
+    in erlang.erl line {10428,5}
+   3: <P>: <P.2> = erlang:spawn(erlang, apply, [#Fun<atomics_race.'-race_exchange/0-fun-1-'.0>,[]])
+    in erlang.erl line {10428,5}
+   4: <P.2>: 0 = atomics:exchange(#Ref<0.3011738003.248512513.256383>, 1, 2)
+    in atomics_race.erl line {21,25}
+   5: <P.2>: {b,0} = <P> ! {b,0}
+    in atomics_race.erl line {22,26}
+   6: <P.2>: exits normally
+   7: <P.1>: 2 = atomics:exchange(#Ref<0.3011738003.248512513.256383>, 1, 1)
+    in atomics_race.erl line {17,25}
+   8: <P.1>: {a,2} = <P> ! {a,2}
+    in atomics_race.erl line {18,26}
+   9: <P.1>: exits normally
+################################################################################
+Exploration completed!
+################################################################################
+Tips:
+--------------------------------------------------------------------------------
+* Check `--help attributes' for info on how to pass options via module attributes.
+* Running without a scheduling_bound corresponds to verification and may take a long time.
+* Increase '--print_depth' if output/graph contains "...".
+
+################################################################################
+Info:
+--------------------------------------------------------------------------------
+* Writing results in tests/suites/basic_tests/results/atomics_race-race_exchange-inf-dpor.txt
+* Only logging errors ('--log_all false')
+* Automatically instrumented module io_lib
+* Showing PIDs as "<symbolic name(/last registered name)>" ('-h symbolic_names').
+* Instrumented & loaded module atomics_race
+* Automatically instrumented module error_handler
+* Automatically instrumented module erlang
+* Continuing after error (-k)
+* You can see pairs of racing instructions (in the report and '--graph') with '--show_races true'
+
+################################################################################
+Done at 24 Feb 2026 21:51:19 (Exit status: error)
+  Summary: 2 errors, 2/2 interleavings explored

@@ -336,6 +336,10 @@ dependent_exit(_Exit, {os, Name, [_]})
   false;
 dependent_exit(_Exit, {persistent_term, _, _}) ->
   false;
+dependent_exit(_Exit, {atomics, _, _}) ->
+  false;
+dependent_exit(_Exit, {counters, _, _}) ->
+  false;
 dependent_exit(#exit_event{},
                {_, group_leader, []}) ->
   false;
@@ -626,6 +630,21 @@ dependent_built_in(#builtin_event{mfargs = {persistent_term, _, _}},
 dependent_built_in(#builtin_event{},
                    #builtin_event{mfargs = {persistent_term, _, _}}) ->
   false;
+
+dependent_built_in(#builtin_event{mfargs = {M1, N1, _}, extra = E1},
+                   #builtin_event{mfargs = {M2, N2, _}, extra = E2})
+  when (M1 =:= atomics orelse M1 =:= counters),
+       (M2 =:= atomics orelse M2 =:= counters) ->
+  shared_array_dependent(N1, E1, N2, E2);
+dependent_built_in(#builtin_event{mfargs = {M, _, _}},
+                   #builtin_event{})
+  when M =:= atomics; M =:= counters ->
+  false;
+dependent_built_in(#builtin_event{},
+                   #builtin_event{mfargs = {M, _, _}})
+  when M =:= atomics; M =:= counters ->
+  false;
+
 dependent_built_in(#builtin_event{mfargs = {os, Name, []}},
                    #builtin_event{})
   when
@@ -910,6 +929,31 @@ from_delete(MatchSpec) ->
       end
   end.
 
+
+%%------------------------------------------------------------------------------
+
+%% Dependency analysis for atomics/counters operations.
+%% Two operations are dependent iff they target the same (ref, index)
+%% and at least one is a write.
+
+shared_array_dependent(N1, E1, N2, E2) ->
+  case {shared_array_target(N1, E1), shared_array_target(N2, E2)} of
+    {neutral, _} -> false;
+    {_, neutral} -> false;
+    {{Ref, Ix}, {Ref, Ix}} ->
+      shared_array_is_write(N1) orelse shared_array_is_write(N2);
+    _ -> false
+  end.
+
+shared_array_target(new, _) -> neutral;
+shared_array_target(info, _) -> neutral;
+shared_array_target(_, {Ref, Ix}) -> {Ref, Ix};
+shared_array_target(_, _) -> neutral.
+
+shared_array_is_write(get) -> false;
+shared_array_is_write(info) -> false;
+shared_array_is_write(new) -> false;
+shared_array_is_write(_) -> true.
 
 %%------------------------------------------------------------------------------
 

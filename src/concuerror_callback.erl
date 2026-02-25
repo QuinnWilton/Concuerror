@@ -99,6 +99,8 @@
         {'_', '_', self(), '_', '_', '_', '_'}).
 
 -define(persistent_term, persistent_term_bypass).
+-define(shared_array_meta, shared_array_meta_bypass).
+-define(shared_array_data, shared_array_data_bypass).
 
 %%------------------------------------------------------------------------------
 
@@ -241,6 +243,8 @@ spawn_first_process(Options) ->
        timers         = ets:new(timers, [public])
       },
   ?persistent_term = ets:new(?persistent_term, [named_table, public]),
+  ?shared_array_meta = ets:new(?shared_array_meta, [named_table, public, set]),
+  ?shared_array_data = ets:new(?shared_array_data, [named_table, public, set]),
   system_processes_wrappers(Info),
   system_ets_entries(Info),
   ?autoload_and_log(error_handler, Logger),
@@ -340,7 +344,8 @@ instrumented_call(erlang, apply, 3, [Module, Name, Args], Location, Info) ->
 instrumented_call(Module, Name, Arity, Args, Location, Info)
   when is_atom(Module) ->
   case
-    erlang:is_builtin(Module, Name, Arity) andalso
+    (erlang:is_builtin(Module, Name, Arity) orelse
+     is_intercepted_module(Module)) andalso
     is_unsafe({Module, Name, Arity})
   of
     true ->
@@ -1273,6 +1278,132 @@ run_built_in(os = Module, Name, Arity, Args, Info)
     ->
   maybe_reuse_old(Module, Name, Arity, Args, Info);
 
+%%------------------------------------------------------------------------------
+%% atomics
+
+run_built_in(atomics, new, 2, [Size, Opts], Info) ->
+  ?badarg_if_not(is_integer(Size) andalso Size >= 1 andalso is_list(Opts)),
+  Signed = not lists:member({signed, false}, Opts),
+  {Ref, NewInfo} = get_ref(Info),
+  ets:match_delete(?shared_array_data, {{Ref, '_'}, '_'}),
+  Entries = [{{Ref, I}, 0} || I <- lists:seq(1, Size)],
+  ets:insert(?shared_array_data, Entries),
+  ets:insert(?shared_array_meta, {Ref, atomics, Size, Signed}),
+  {Ref, NewInfo#concuerror_info{extra = Ref}};
+
+run_built_in(atomics, get, 2, [Ref, Ix], Info) ->
+  shared_array_check_ref_index(Ref, Ix, atomics),
+  Value = ets:lookup_element(?shared_array_data, {Ref, Ix}, 2),
+  {Value, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(atomics, put, 3, [Ref, Ix, Value], Info) ->
+  shared_array_check_ref_index(Ref, Ix, atomics),
+  ?badarg_if_not(is_integer(Value)),
+  ets:insert(?shared_array_data, {{Ref, Ix}, Value}),
+  {ok, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(atomics, add, 3, [Ref, Ix, Incr], Info) ->
+  shared_array_check_ref_index(Ref, Ix, atomics),
+  ?badarg_if_not(is_integer(Incr)),
+  ets:update_counter(?shared_array_data, {Ref, Ix}, {2, Incr}),
+  {ok, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(atomics, add_get, 3, [Ref, Ix, Incr], Info) ->
+  shared_array_check_ref_index(Ref, Ix, atomics),
+  ?badarg_if_not(is_integer(Incr)),
+  NewValue = ets:update_counter(?shared_array_data, {Ref, Ix}, {2, Incr}),
+  {NewValue, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(atomics, sub, 3, [Ref, Ix, Decr], Info) ->
+  shared_array_check_ref_index(Ref, Ix, atomics),
+  ?badarg_if_not(is_integer(Decr)),
+  ets:update_counter(?shared_array_data, {Ref, Ix}, {2, -Decr}),
+  {ok, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(atomics, sub_get, 3, [Ref, Ix, Decr], Info) ->
+  shared_array_check_ref_index(Ref, Ix, atomics),
+  ?badarg_if_not(is_integer(Decr)),
+  NewValue = ets:update_counter(?shared_array_data, {Ref, Ix}, {2, -Decr}),
+  {NewValue, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(atomics, exchange, 3, [Ref, Ix, Desired], Info) ->
+  shared_array_check_ref_index(Ref, Ix, atomics),
+  ?badarg_if_not(is_integer(Desired)),
+  Old = ets:lookup_element(?shared_array_data, {Ref, Ix}, 2),
+  ets:insert(?shared_array_data, {{Ref, Ix}, Desired}),
+  {Old, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(atomics, compare_exchange, 4, [Ref, Ix, Expected, Desired], Info) ->
+  shared_array_check_ref_index(Ref, Ix, atomics),
+  ?badarg_if_not(is_integer(Expected) andalso is_integer(Desired)),
+  Current = ets:lookup_element(?shared_array_data, {Ref, Ix}, 2),
+  case Current of
+    Expected ->
+      ets:insert(?shared_array_data, {{Ref, Ix}, Desired}),
+      {ok, Info#concuerror_info{extra = {Ref, Ix}}};
+    _ ->
+      {Current, Info#concuerror_info{extra = {Ref, Ix}}}
+  end;
+
+run_built_in(atomics, info, 1, [Ref], Info) ->
+  ?badarg_if_not(is_reference(Ref)),
+  case ets:lookup(?shared_array_meta, Ref) of
+    [{Ref, atomics, Size, Signed}] ->
+      Min = case Signed of true -> -(1 bsl 63); false -> 0 end,
+      Max = case Signed of true -> (1 bsl 63) - 1; false -> (1 bsl 64) - 1 end,
+      {#{size => Size, max => Max, min => Min}, Info};
+    _ -> error(badarg)
+  end;
+
+%%------------------------------------------------------------------------------
+%% counters
+
+run_built_in(counters, new, 2, [Size, Opts], Info) ->
+  ?badarg_if_not(is_integer(Size) andalso Size >= 1 andalso is_list(Opts)),
+  {Ref, NewInfo} = get_ref(Info),
+  ets:match_delete(?shared_array_data, {{Ref, '_'}, '_'}),
+  Entries = [{{Ref, I}, 0} || I <- lists:seq(1, Size)],
+  ets:insert(?shared_array_data, Entries),
+  Type = case lists:member(write_concurrency, Opts) of
+    true -> write_concurrency;
+    false -> atomics
+  end,
+  ets:insert(?shared_array_meta, {Ref, counters, Size, Type}),
+  {Ref, NewInfo#concuerror_info{extra = Ref}};
+
+run_built_in(counters, get, 2, [Ref, Ix], Info) ->
+  shared_array_check_ref_index(Ref, Ix, counters),
+  Value = ets:lookup_element(?shared_array_data, {Ref, Ix}, 2),
+  {Value, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(counters, add, 3, [Ref, Ix, Incr], Info) ->
+  shared_array_check_ref_index(Ref, Ix, counters),
+  ?badarg_if_not(is_integer(Incr)),
+  ets:update_counter(?shared_array_data, {Ref, Ix}, {2, Incr}),
+  {ok, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(counters, sub, 3, [Ref, Ix, Decr], Info) ->
+  shared_array_check_ref_index(Ref, Ix, counters),
+  ?badarg_if_not(is_integer(Decr)),
+  ets:update_counter(?shared_array_data, {Ref, Ix}, {2, -Decr}),
+  {ok, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(counters, put, 3, [Ref, Ix, Value], Info) ->
+  shared_array_check_ref_index(Ref, Ix, counters),
+  ?badarg_if_not(is_integer(Value)),
+  ets:insert(?shared_array_data, {{Ref, Ix}, Value}),
+  {ok, Info#concuerror_info{extra = {Ref, Ix}}};
+
+run_built_in(counters, info, 1, [Ref], Info) ->
+  ?badarg_if_not(is_reference(Ref)),
+  case ets:lookup(?shared_array_meta, Ref) of
+    [{Ref, counters, Size, _Type}] ->
+      {#{size => Size}, Info};
+    _ -> error(badarg)
+  end;
+
+%%------------------------------------------------------------------------------
+
 run_built_in(persistent_term, Name, Arity, Args, Info) ->
   case {Name, Arity} of
     {erase, 1} ->
@@ -2099,6 +2230,8 @@ ets_get_name_or_tid(Id) ->
 
 cleanup_processes(ProcessesTable) ->
   ets:delete(?persistent_term),
+  ets:delete(?shared_array_meta),
+  ets:delete(?shared_array_data),
   Processes = ets:tab2list(ProcessesTable),
   Foreach =
     fun(?process_pat_pid(P)) ->
@@ -2522,6 +2655,26 @@ explain_error({unsupported_request, Name, Type}) ->
 location(F, L) ->
   Basename = filename:basename(F),
   io_lib:format(" (found in ~s line ~w)", [Basename, L]).
+
+%%------------------------------------------------------------------------------
+
+shared_array_check_ref_index(Ref, Ix, Module) ->
+  ?badarg_if_not(is_reference(Ref) andalso is_integer(Ix)),
+  case ets:lookup(?shared_array_meta, Ref) of
+    [{Ref, Module, Size, _}] ->
+      ?badarg_if_not(Ix >= 1 andalso Ix =< Size);
+    _ ->
+      error(badarg)
+  end.
+
+%%------------------------------------------------------------------------------
+
+%% Modules whose functions should be intercepted even if they are not BIFs.
+%% atomics/counters functions are implemented as NIFs that would crash
+%% Concuerror if not intercepted at the module level.
+is_intercepted_module(atomics) -> true;
+is_intercepted_module(counters) -> true;
+is_intercepted_module(_) -> false.
 
 %%------------------------------------------------------------------------------
 
