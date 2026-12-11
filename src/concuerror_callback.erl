@@ -2213,6 +2213,7 @@ ets_ops_access_rights_map(Op) ->
     {rename, 2} -> write;
     {select, _} -> read;
     {select_delete, 2} -> write;
+    {select_replace, 2} -> write;
     {update_counter, 3} -> write;
     {update_element, 3} -> write;
     {whereis, 1} -> none

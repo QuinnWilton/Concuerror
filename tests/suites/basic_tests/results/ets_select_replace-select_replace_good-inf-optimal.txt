@@ -1,0 +1,51 @@
+Concuerror 0.0.0+build.2412.ref2661787 started at 11 Dec 2026 06:09:01
+ Options:
+  [{after_timeout,infinity},
+   {assertions_only,false},
+   {assume_racing,false},
+   {depth_bound,500},
+   {disable_sleep_sets,false},
+   {dpor,optimal},
+   {entry_point,{ets_select_replace,select_replace_good,[]}},
+   {exclude_module,[]},
+   {files,["suites/basic_tests/src/ets_select_replace.erl"]},
+   {first_process_errors_only,false},
+   {ignore_error,[]},
+   {instant_delivery,true},
+   {interleaving_bound,infinity},
+   {keep_going,true},
+   {log_all,false},
+   {non_racing_system,[]},
+   {print_depth,20},
+   {quiet,true},
+   {scheduling,round_robin},
+   {scheduling_bound_type,none},
+   {show_races,false},
+   {strict_scheduling,false},
+   {symbolic_names,true},
+   {timeout,5000},
+   {treat_as_normal,[]},
+   {use_receive_patterns,true}]
+################################################################################
+Exploration completed!
+  No errors found!
+################################################################################
+Tips:
+--------------------------------------------------------------------------------
+* Check `--help attributes' for info on how to pass options via module attributes.
+* Running without a scheduling_bound corresponds to verification and may take a long time.
+
+################################################################################
+Info:
+--------------------------------------------------------------------------------
+* Writing results in suites/basic_tests/results/ets_select_replace-select_replace_good-inf-optimal.txt
+* Only logging errors ('--log_all false')
+* Automatically instrumented module io_lib
+* Showing PIDs as "<symbolic name(/last registered name)>" ('-h symbolic_names').
+* Instrumented & loaded module ets_select_replace
+* Automatically instrumented module error_handler
+* Automatically instrumented module erlang
+
+################################################################################
+Done at 11 Dec 2026 06:09:03 (Exit status: ok)
+  Summary: 0 errors, 1/1 interleavings explored

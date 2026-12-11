@@ -810,6 +810,10 @@ ets_is_mutating(#builtin_event{ mfargs = {_, Op, [_|Rest] = Args}
         SelDelete =:= select_delete;
         SelDelete =:= internal_select_delete ->
       from_delete(hd(Rest));
+    %% A replacement can make an object stop or start matching, and how
+    %% many it replaces depends on what was there: it conflicts with every
+    %% other operation on the table.
+    {select_replace, 2} -> ?deps_with_any;
     {update_counter, 3} -> with_key(hd(Rest));
     {update_element, 3} -> with_key(hd(Rest));
     {whereis, 1} -> false
@@ -870,6 +874,7 @@ keys_or_tuples(#builtin_event{mfargs = {_, Op, [_|Rest] = Args}}) ->
         SelDelete =:= select_delete;
         SelDelete =:= internal_select_delete ->
       {matchspec, hd(Rest)};
+    {select_replace, 2} -> {matchspec, hd(Rest)};
     {update_counter, 3} -> {keys, [hd(Rest)]};
     {update_element, 3} -> {keys, [hd(Rest)]};
     {whereis, 1} -> none
