@@ -1,4 +1,4 @@
-Concuerror 0.0.0+build.2412.ref2661787 started at 11 Dec 2026 06:09:01
+Concuerror 0.0.0+build.2413.ref77dcbe2 started at 11 Dec 2026 06:14:18
  Options:
   [{after_timeout,infinity},
    {assertions_only,false},
@@ -47,5 +47,5 @@ Info:
 * Automatically instrumented module erlang
 
 ################################################################################
-Done at 11 Dec 2026 06:09:03 (Exit status: ok)
+Done at 11 Dec 2026 06:14:19 (Exit status: ok)
   Summary: 0 errors, 1/1 interleavings explored

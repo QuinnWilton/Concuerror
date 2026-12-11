@@ -710,6 +710,14 @@ dependent_built_in(#builtin_event{mfargs = {ets, _Any, _}} = EventA,
                    #builtin_event{mfargs = {ets, new, _}} = EventB) ->
   dependent_built_in(EventB, EventA);
 
+%% Judged from the replacement's side either way round: an insert's own
+%% check tests only its tuple against the match specification, and the
+%% relation must be symmetric.
+dependent_built_in(#builtin_event{mfargs = {ets, Op, _}} = EventA,
+                   #builtin_event{mfargs = {ets, select_replace, _}} = EventB)
+  when Op =/= select_replace ->
+  dependent_built_in(EventB, EventA);
+
 dependent_built_in(#builtin_event{ mfargs = {ets, _, [TableA|_]}
                                  , extra = IdA} = EventA,
                    #builtin_event{ mfargs = {ets, _, [TableB|_]}
