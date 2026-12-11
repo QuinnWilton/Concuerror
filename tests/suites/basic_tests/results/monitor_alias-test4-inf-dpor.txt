@@ -1,0 +1,54 @@
+Concuerror 0.0.0+build.2414.ref1f9e93f started at 11 Dec 2026 10:13:28
+ Options:
+  [{after_timeout,infinity},
+   {assertions_only,false},
+   {assume_racing,true},
+   {depth_bound,500},
+   {disable_sleep_sets,false},
+   {dpor,optimal},
+   {entry_point,{monitor_alias,test4,[]}},
+   {exclude_module,[]},
+   {files,["tests/suites/basic_tests/src/monitor_alias.erl"]},
+   {first_process_errors_only,false},
+   {ignore_error,[]},
+   {instant_delivery,true},
+   {interleaving_bound,infinity},
+   {keep_going,false},
+   {log_all,false},
+   {non_racing_system,[]},
+   {print_depth,20},
+   {quiet,true},
+   {scheduling,round_robin},
+   {scheduling_bound_type,none},
+   {show_races,true},
+   {strict_scheduling,false},
+   {symbolic_names,true},
+   {timeout,5000},
+   {treat_as_normal,[]},
+   {use_receive_patterns,true}]
+################################################################################
+Exploration completed!
+  No errors found!
+################################################################################
+Warnings:
+--------------------------------------------------------------------------------
+* Option show_races from concuerror_options_forced overrides the one specified in command line.
+
+################################################################################
+Tips:
+--------------------------------------------------------------------------------
+* Running without a scheduling_bound corresponds to verification and may take a long time.
+
+################################################################################
+Info:
+--------------------------------------------------------------------------------
+* Writing results in /private/tmp/claude-501/-Users-quinn-dev-beam-box/c1fc73a4-feaa-45e7-beb3-27ba3a1ed404/scratchpad/alias_test4.txt
+* Only logging errors ('--log_all false')
+* Automatically instrumented module io_lib
+* Showing PIDs as "<symbolic name(/last registered name)>" ('-h symbolic_names').
+* Instrumented & loaded module monitor_alias
+* Automatically instrumented module error_handler
+
+################################################################################
+Done at 11 Dec 2026 10:13:28 (Exit status: ok)
+  Summary: 0 errors, 1/1 interleavings explored

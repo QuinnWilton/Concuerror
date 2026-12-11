@@ -192,6 +192,9 @@
 
 -record(concuerror_info, {
           after_timeout               :: 'infinite' | integer(),
+          %% Active aliases of the process's monitors (monitor/3 with
+          %% {alias, demonitor}).
+          aliases = []                :: [reference()],
           delayed_notification = none :: 'none' | {'true', term()},
           demonitors = []             :: [reference()],
           ets_tables                  :: ets_tables(),
@@ -618,6 +621,24 @@ run_built_in(erlang, make_ref, 0, [], Info) ->
     undefined -> ok
   end,
   {Ref, NewInfo};
+run_built_in(erlang, monitor, 3, [Type, InTarget, Options], Info) ->
+  %% A monitor whose reference is also an alias of the monitoring process,
+  %% active until the monitor is removed: by demonitor/1,2, or by the
+  %% delivery of its 'DOWN' message.
+  IsAlias =
+    case Options of
+      [] -> false;
+      [{alias, demonitor}] -> true;
+      _ -> ?crash_instr({unsupported_monitor_options, Options})
+    end,
+  {Ref, MonitorInfo} =
+    run_built_in(erlang, monitor, 2, [Type, InTarget], Info),
+  case IsAlias of
+    true ->
+      #concuerror_info{aliases = Aliases} = MonitorInfo,
+      {Ref, MonitorInfo#concuerror_info{aliases = [Ref|Aliases]}};
+    false -> {Ref, MonitorInfo}
+  end;
 run_built_in(erlang, monitor, 2, [Type, InTarget], Info) ->
   #concuerror_info{
      monitors = Monitors,
@@ -993,6 +1014,29 @@ run_built_in(erlang, spawn_opt, 1, [{Module, Name, Args, SpawnOpts}], Info) ->
 run_built_in(erlang, send, 3, [Recipient, Message, _Options], Info) ->
   {_, FinalInfo} = run_built_in(erlang, send, 2, [Recipient, Message], Info),
   {ok, FinalInfo};
+run_built_in(erlang, Send, 2, [Alias, Message], Info)
+  when (Send =:= '!' orelse Send =:= 'send') andalso is_reference(Alias) ->
+  %% A message to an alias goes to the process that made the monitor it
+  %% names. Whether the alias is still active is judged as it arrives
+  %% (not_dropped/2). A reference that names no monitor drops it here.
+  #concuerror_info{
+     event = #event{event_info = EventInfo},
+     monitors = Monitors
+    } = Info,
+  case ets:match(Monitors, {'_', {Alias, '$1', '_'}, '_'}) of
+    [] -> {Message, Info};
+    [[Owner]|_] ->
+      case EventInfo of
+        %% Replaying...
+        #builtin_event{result = OldResult} ->
+          {_, MsgInfo} = get_message_cnt(Info),
+          {OldResult, MsgInfo};
+        %% New event...
+        undefined ->
+          MsgInfo = make_message(Info, message, Message, Owner, Alias),
+          {Message, MsgInfo}
+      end
+  end;
 run_built_in(erlang, Send, 2, [Recipient, Message], Info)
   when Send =:= '!'; Send =:= 'send' ->
   #concuerror_info{event = #event{event_info = EventInfo}} = Info,
@@ -1900,14 +1944,14 @@ process_loop(Info) ->
     {message, Message, Notify} ->
       ?debug_flag(?loop, message),
       Trapping = Info#concuerror_info.flags#process_flags.trap_exit,
-      NotDemonitored = not_demonitored(Message, Info),
+      NotDropped = not_dropped(Message, Info),
       send_message_ack(Notify, Trapping, false),
-      case is_active(Info) andalso NotDemonitored of
+      case is_active(Info) andalso NotDropped of
         true ->
           ?debug_flag(?loop, enqueueing_message),
           Queue = Info#concuerror_info.message_queue,
           NewInfo =
-            Info#concuerror_info{
+            (unalias_on_down(Message, Info))#concuerror_info{
               message_queue = queue:in(Message, Queue)
              },
           ?debug_flag(?loop, enqueued_msg),
@@ -1977,13 +2021,23 @@ receive_message_ack() ->
 get_leader(#concuerror_info{processes = Processes}, P) ->
   ets:lookup_element(Processes, P, ?process_leader).
 
-not_demonitored(Message, Info) ->
+not_dropped(Message, Info) ->
+  #concuerror_info{aliases = Aliases, demonitors = Demonitors} = Info,
   case Message of
     #message{data = {'DOWN', Ref, _, _, _}} ->
-      #concuerror_info{demonitors = Demonitors} = Info,
       not lists:member(Ref, Demonitors);
-    _ -> true
+    #message{alias = none} -> true;
+    #message{alias = Alias} ->
+      lists:member(Alias, Aliases) andalso not lists:member(Alias, Demonitors)
   end.
+
+%% Delivering a monitor's 'DOWN' message removes the monitor, and with it
+%% the monitor's alias.
+unalias_on_down(#message{data = {'DOWN', Ref, _, _, _}}, Info) ->
+  #concuerror_info{aliases = Aliases} = Info,
+  Info#concuerror_info{aliases = lists:delete(Ref, Aliases)};
+unalias_on_down(_Message, Info) ->
+  Info.
 
 %%------------------------------------------------------------------------------
 
@@ -2367,6 +2421,7 @@ check_request(Name, Request) ->
 reset_concuerror_info(Info) ->
   {Pid, _} = Info#concuerror_info.notify_when_ready,
   Info#concuerror_info{
+    aliases = [],
     demonitors = [],
     exit_by_signal = false,
     exit_reason = normal,
@@ -2412,12 +2467,15 @@ format_timer_message(SendAfter, Msg, Ref) ->
   end.
 
 make_message(Info, Type, Data, Recipient) ->
+  make_message(Info, Type, Data, Recipient, none).
+
+make_message(Info, Type, Data, Recipient, Alias) ->
   #concuerror_info{event = #event{label = Label} = Event} = Info,
   {Id, MsgInfo} = get_message_cnt(Info),
   MessageEvent =
     #message_event{
        cause_label = Label,
-       message = #message{data = Data, id = Id},
+       message = #message{data = Data, id = Id, alias = Alias},
        recipient = Recipient,
        type = Type},
   NewEvent = Event#event{special = [{message, MessageEvent}]},
@@ -2636,6 +2694,12 @@ explain_error({unknown_protocol_for_system, {System, Data}}) ->
     " does not currently support communication with this process."
     ?can_fix_msg,
     [Data, System]);
+explain_error({unsupported_monitor_options, Options}) ->
+  io_lib:format(
+    "A process called erlang:monitor/3 with options ~p. Concuerror supports"
+    " only [] and [{alias, demonitor}]."
+    ?can_fix_msg,
+    [Options]);
 explain_error({unknown_built_in, {Module, Name, Arity, Location}}) ->
   LocationString =
     case Location of

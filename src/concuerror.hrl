@@ -142,8 +142,12 @@
 -type message_id() :: {pid(), pos_integer()} | 'hidden'.
 
 -record(message, {
-          data    :: term(),
-          id      :: message_id()
+          data         :: term(),
+          id           :: message_id(),
+          %% The alias it was sent to, or none if sent to a pid or a name:
+          %% a message to an alias is dropped if it arrives once the alias
+          %% is inactive.
+          alias = none :: 'none' | reference()
          }).
 
 -type message() :: #message{}.

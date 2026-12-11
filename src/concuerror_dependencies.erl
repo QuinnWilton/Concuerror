@@ -99,6 +99,14 @@ dependent(#builtin_event{actor = Recipient, exiting = false,
         {'EXIT', _, Reason} = Signal,
         not Trapping andalso Reason =/= normal
     end;
+%% Removing a monitor deactivates its alias: a message to the alias is
+%% dropped if it arrives after, and kept if before.
+dependent(#builtin_event{actor = Recipient,
+                         mfargs = {erlang, demonitor, [R|_]}
+                        },
+          #message_event{message = #message{alias = R},
+                         recipient = Recipient, type = message}) ->
+  true;
 dependent(#builtin_event{actor = Recipient,
                          mfargs = {erlang, demonitor, [R|Rest]}
                         },
@@ -154,6 +162,17 @@ dependent(#message_event{} = Message, #exit_event{} = Exit) ->
 dependent(#exit_event{}, #exit_event{}) ->
   false;
 
+%% So does delivering the monitor's 'DOWN' message.
+dependent(#message_event{message = #message{data = {'DOWN', R, _, _, _}},
+                         recipient = Recipient, type = message},
+          #message_event{message = #message{alias = R},
+                         recipient = Recipient, type = message}) ->
+  true;
+dependent(#message_event{message = #message{alias = R},
+                         recipient = Recipient, type = message},
+          #message_event{message = #message{data = {'DOWN', R, _, _, _}},
+                         recipient = Recipient, type = message}) ->
+  true;
 dependent(#message_event{
              killing = Killing1,
              message = #message{id = Id, data = EarlyData},
@@ -378,6 +397,8 @@ dependent_exit(#exit_event{monitors = Monitors},
 dependent_exit(#exit_event{actor = Exiting, name = Name},
                {erlang, monitor, [process, PidOrName]}) ->
   Exiting =:= PidOrName orelse Name =:= PidOrName;
+dependent_exit(Exit, {erlang, monitor, [process, PidOrName, _Options]}) ->
+  dependent_exit(Exit, {erlang, monitor, [process, PidOrName]});
 dependent_exit(#exit_event{name = Name}, {erlang, NameRelated, [OName|_]})
   when
     NameRelated =:= '!';
@@ -546,6 +567,10 @@ dependent_built_in(#builtin_event{mfargs = {erlang,UnRegisterOp,_}} = R,
   dependent_built_in(S, R);
 
 dependent_built_in(#builtin_event{mfargs = {erlang,monitor,[process,SName]}},
+                   #builtin_event{mfargs = {erlang,UnRegisterOp,[RName|_]}})
+  when (UnRegisterOp =:= register orelse UnRegisterOp =:= unregister) ->
+  SName =:= RName;
+dependent_built_in(#builtin_event{mfargs = {erlang,monitor,[process,SName,_]}},
                    #builtin_event{mfargs = {erlang,UnRegisterOp,[RName|_]}})
   when (UnRegisterOp =:= register orelse UnRegisterOp =:= unregister) ->
   SName =:= RName;
